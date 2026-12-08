@@ -253,8 +253,7 @@ def start(client: modal.Client, app: modal.App, spec: EngineSpec, idle_minutes: 
             *spec.command(api_key_for(nonce), idle_minutes),
             app=app, name=_sandbox_name(spec), image=image, gpu=spec.gpu,
             tags={"role": ROLE_TAG, "engine": spec.key, "nonce": nonce, "started": str(int(time.time()))},
-            volumes={CACHE_MOUNT: cache}, encrypted_ports=[spec.port],
-            readiness_probe=modal.Probe.with_tcp(spec.port), timeout=HARD_TIMEOUT_S, client=client)
+            volumes={CACHE_MOUNT: cache}, encrypted_ports=[spec.port], timeout=HARD_TIMEOUT_S, client=client)
     except modal.exception.AlreadyExistsError:
         # Another tab or request created it a moment ago: use that one instead of a second GPU.
         handle = find(client, app, spec)
@@ -276,20 +275,23 @@ def start(client: modal.Client, app: modal.App, spec: EngineSpec, idle_minutes: 
 
 
 def wait_ready(handle: EngineHandle, t0: float, on_event: OnEvent | None = None) -> EngineHandle:
+    """Poll the engine itself through its tunnel until it answers (and lists the adapters).
+    Not Modal's TCP readiness probe: in testing it never turned ready for a vLLM cold start whose port opened
+    after ~6 minutes, and an engine can open its port before its adapters are loaded."""
     sb, deadline = handle.sandbox, t0 + START_TIMEOUT_S
-    try:
-        sb.wait_until_ready(timeout=START_TIMEOUT_S)          # the TCP probe on the engine port
-    except Exception as e:  # noqa: BLE001
-        if sb.poll() is not None:
-            raise _exited(handle) from None
-        raise EngineError("start_timeout", f"The engine did not open its port in time ({e}).") from None
-    handle.url = sb.tunnels()[handle.spec.port].url
+    if not handle.url:
+        try:
+            handle.url = sb.tunnels(timeout=300)[handle.spec.port].url
+        except Exception as e:  # noqa: BLE001
+            if sb.poll() is not None:
+                raise _exited(handle) from None
+            raise EngineError("start_timeout", f"Modal did not open the tunnel to the engine ({e}).") from None
     while not _models_ready(handle):
         if sb.poll() is not None:
             raise _exited(handle)
         if time.monotonic() > deadline:
-            raise EngineError("start_timeout", "The engine started but its adapters did not load in time.")
-        time.sleep(2)
+            raise EngineError("start_timeout", "The engine did not become ready in time.")
+        time.sleep(3)
     _emit(on_event, {"type": "ready", "sandbox_id": handle.sandbox_id,
                      "elapsed": round(time.monotonic() - t0, 1)})
     log.info("READY %s after %.0fs", handle.sandbox_id, time.monotonic() - t0)

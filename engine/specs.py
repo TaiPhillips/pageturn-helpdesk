@@ -69,7 +69,7 @@ class EngineSpec:
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# vLLM: the Session 3 lab's command (cell 4), adapted to Qwen2.5-1.5B-Instruct. 
+# vLLM: the Session 3 lab's command (cell 4), adapted to Qwen2.5-1.5B-Instruct.
 # Tested: spike run 1 (cold, 7 min 15 s) and run 2 (warm, 3 min 0 s).
 # ----------------------------------------------------------------------------------------------------------------
 _ADAPTERS = {

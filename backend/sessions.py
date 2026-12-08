@@ -169,12 +169,14 @@ class Session:
                     err = e if isinstance(e, eng.EngineError) else eng._classify(e)
                     self.error = {"kind": err.kind, "message": str(err)}
                     self._set("error", err.kind)
+                self.ready_event.set()       # wake every waiting request now; wait_ready() checks the state
             return
         with self.lock:
             self.attaching = False
             if self.stop_requested:            # Stop was pressed while we were starting
                 self._stop_engine(handle.sandbox_id)
                 self._set("stopped", "stopped during start-up")
+                self.ready_event.set()
                 return
             self.handle = handle
             self.started_wall = time.time()

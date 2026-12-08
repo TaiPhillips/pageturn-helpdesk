@@ -53,7 +53,7 @@ WEB = Path(__file__).resolve().parent.parent / "web"
 SPEC = VLLM
 MAX_TEXT = 4000
 MAX_HISTORY_CHARS = 9000          # ≈ 2,500 tokens of history; --max-model-len is 4096
-START_WAIT_S = 15 * 60
+START_WAIT_S = 17 * 60          # longer than the engine's own 15-min deadline, so its error message wins
 
 registry = Registry(engine)
 
