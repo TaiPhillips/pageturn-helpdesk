@@ -55,7 +55,7 @@ class EngineSpec:
     def command(self, api_key: str, idle_minutes: float) -> list[str]:
         """The Sandbox command: the watchdog (stop layer 2), which runs the engine."""
         return ["python", WATCHDOG_REMOTE, "--idle-minutes", str(idle_minutes), "--port", str(self.port), "--",
-                *self.server_args, self.api_key_flag, api_key]
+                *self.server_args, f"{self.api_key_flag}={api_key}"]   # one token: a key may start with "-"
 
     def image(self):
         import modal   # imported here so the pure parts of this module work without Modal installed

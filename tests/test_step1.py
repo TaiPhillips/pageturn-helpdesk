@@ -65,7 +65,12 @@ class TestCommandAndKey(unittest.TestCase):
         cmd = VLLM.command("KEY123", 15)
         self.assertEqual(cmd[:2], ["python", "/app/watchdog.py"])
         self.assertIn("--", cmd)
-        self.assertEqual(cmd[-2:], ["--api-key", "KEY123"])
+        self.assertEqual(cmd[-1], "--api-key=KEY123")
+        # A urlsafe-base64 key starts with "-" about 1 time in 64: it must stay the flag's value, not look like a flag.
+        import argparse
+        p = argparse.ArgumentParser()
+        p.add_argument("--api-key")
+        self.assertEqual(p.parse_known_args(VLLM.command("-Ab_c", 15)[7:])[0].api_key, "-Ab_c")
         self.assertIn("--max-loras", cmd)
 
     def test_key_is_derived_and_depends_on_secret(self):
