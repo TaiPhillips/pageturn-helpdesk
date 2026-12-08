@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+*.log
+.modal.toml
+*secret*
+*token*.txt
+
+# private notes: course material quotes, local paths (kept locally only)
+CLAUDE.md
+docs/plan-modal-backend.md
+docs/progress-report.html
+docs/submission-a5.md
+scripts/spike.py

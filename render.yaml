@@ -1,0 +1,14 @@
+# Render blueprint (free web service). Sessions live in memory: keep ONE instance and ONE worker.
+services:
+  - type: web
+    name: a5-helpdesk
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn backend.app:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: A5_SERVER_SECRET     # derives each GPU's API key; Render generates a random value once
+        generateValue: true

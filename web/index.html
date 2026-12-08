@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>PageTurn help desk · vLLM on your Modal GPU</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>PageTurn help desk</h1>
+    <span class="sub">vLLM · Qwen2.5-1.5B-Instruct + 2 LoRA specialists · on <b>your</b> Modal GPU</span>
+  </div>
+  <div class="statusbar hidden" id="statusbar">
+    <span class="pill" id="pill">idle</span>
+    <span class="muted" id="statusText"></span>
+    <span class="idle" id="idleLeft" title="Time until the idle stop"></span>
+    <button class="danger" id="stopBtn" disabled>Stop GPU</button>
+  </div>
+</header>
+
+<div id="banner" class="banner hidden">
+  <span id="bannerText"></span>
+  <button id="keepBtn">Keep it running</button>
+</div>
+
+<!-- ============================================================ connect -->
+<section id="connect" class="card connect">
+  <h2>Connect your Modal account</h2>
+  <p>This site starts a T4 GPU in <b>your</b> Modal account, runs vLLM there, and stops it when you are done.
+     Create a token at <a href="https://modal.com/settings/tokens" target="_blank" rel="noopener noreferrer">modal.com/settings/tokens</a>
+     (New token), then paste both parts.</p>
+  <div class="grid2">
+    <label>Token ID <input id="tokId" autocomplete="off" spellcheck="false" placeholder="ak-…"></label>
+    <label>Token secret <input id="tokSecret" type="password" autocomplete="off" spellcheck="false" placeholder="as-…"></label>
+  </div>
+  <div class="row">
+    <label class="check"><input type="checkbox" id="remember"> Remember my token in this browser (localStorage, never on the server)</label>
+    <label>Stop when idle for
+      <select id="idleSel0"></select> min</label>
+  </div>
+  <div class="row">
+    <button class="primary" id="connectBtn">Connect</button>
+    <span id="connectMsg" class="msg"></span>
+  </div>
+  <details class="small">
+    <summary>How is my token kept safe?</summary>
+    <ul>
+      <li>It goes from this page to the backend once, over HTTPS, and from there only to Modal.</li>
+      <li>The backend keeps it in memory, inside the Modal client for your session. It is never logged, never written to a file or a database,
+          and it is dropped when you press <i>Forget my token</i> or after an hour without a tab open.</li>
+      <li>"Remember my token" stores it only in this browser's localStorage. Leave it unticked on a shared computer.</li>
+      <li>The GPU's own API is protected by a separate random key, so nobody else can use your engine.</li>
+      <li>Pricing: a T4 on Modal costs about $0.59 per hour while it runs. Start-up takes about 2 minutes (7 the very first time).</li>
+    </ul>
+  </details>
+</section>
+
+<!-- ============================================================ app -->
+<main id="main" class="hidden">
+  <nav class="tabs">
+    <button data-tab="chat" class="active">Help desk</button>
+    <button data-tab="arena">Adapter arena</button>
+    <button data-tab="gpu">GPU &amp; settings</button>
+    <button data-tab="about">How it works</button>
+  </nav>
+
+  <!-- ---------------------------------------------------------- start-up progress (shown on every tab) -->
+  <section id="progress" class="card progress hidden">
+    <div class="row between">
+      <h3>Starting your GPU <span class="muted" id="progElapsed"></span></h3>
+      <label class="check small"><input type="checkbox" id="showLog"> show engine log</label>
+    </div>
+    <ol id="phaseList" class="phases"></ol>
+    <pre id="startLog" class="log hidden"></pre>
+  </section>
+  <section id="errorBox" class="card error hidden"></section>
+
+  <!-- ---------------------------------------------------------- chat -->
+  <section class="tab" id="tab-chat">
+    <div class="chatgrid">
+      <div class="chatcol">
+        <div class="row controls">
+          <label>Model
+            <select id="modelSel">
+              <option value="helpdesk">Help desk: specialists + base model with tools</option>
+              <option value="qwen25">Base model only (qwen25, with tools)</option>
+              <option value="intent">intent adapter only</option>
+              <option value="triage">triage adapter only</option>
+            </select></label>
+          <label>Temperature <input type="range" id="temp" min="0" max="1.5" step="0.1" value="0.3"><span id="tempVal">0.3</span></label>
+          <button id="newChat">New conversation</button>
+        </div>
+        <div id="messages" class="messages">
+          <div class="empty" id="emptyHint">
+            <p>Ask the help desk about an order. Try:</p>
+            <button class="chip">Where is my order 4417? It's been 9 days!!</button>
+            <button class="chip">Which books are in that order?</button>
+            <button class="chip">I want to return Sapiens from order 3301, it arrived damaged.</button>
+            <p class="muted small">The first message starts your GPU. Edit an order on the right, then ask again: the answer follows the new data.</p>
+          </div>
+        </div>
+        <form id="chatForm" class="composer">
+          <textarea id="chatInput" rows="2" placeholder="Message the help desk… (Enter to send, Shift+Enter for a new line)"></textarea>
+          <div class="col">
+            <button class="primary" id="sendBtn" type="submit">Send</button>
+            <button type="button" id="promptBtn" class="small">Final prompt</button>
+          </div>
+        </form>
+      </div>
+      <aside class="side">
+        <div class="card">
+          <div class="row between"><h3>Shop orders</h3><span class="muted small" id="dbRev"></span></div>
+          <p class="muted small">This data lives in your browser and is sent with each message. The tools read it.</p>
+          <table class="orders"><thead><tr><th>Order</th><th>Status</th><th>Going to</th><th>Items</th></tr></thead>
+            <tbody id="ordersBody"></tbody></table>
+          <button id="resetDb" class="small">Reset orders</button>
+        </div>
+        <div class="card">
+          <h3>Tools the model can call</h3>
+          <ul class="small" id="toolList"></ul>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ---------------------------------------------------------- arena -->
+  <section class="tab hidden" id="tab-arena">
+    <div class="card">
+      <h3>Same prompt, base model and each adapter, side by side</h3>
+      <p class="muted small">Each adapter was fine-tuned for one job. Compare what they say and how fast. Sent together, vLLM batches
+        them in one GPU step (multi-LoRA batching); sent one after another, each runs alone.</p>
+      <textarea id="arenaPrompt" rows="3">Where is my order 4417? It's been 9 days!!</textarea>
+      <div class="row">
+        <button class="chip a-preset">Where is my order 4417? It's been 9 days!!</button>
+        <button class="chip a-preset">The book arrived with torn pages and I want my money back now.</button>
+        <button class="chip a-preset">Write a one-line slogan for a small bookshop.</button>
+      </div>
+      <div class="row">
+        <label class="check"><input type="checkbox" class="a-model" value="qwen25" checked> base (qwen25)</label>
+        <label class="check"><input type="checkbox" class="a-model" value="intent" checked> intent</label>
+        <label class="check"><input type="checkbox" class="a-model" value="triage" checked> triage</label>
+        <label>Send <select id="arenaMode"><option value="1">together (one batch)</option><option value="0">one after another</option></select></label>
+        <button class="primary" id="arenaRun">Run</button>
+        <span class="muted small" id="arenaSummary"></span>
+      </div>
+    </div>
+    <div class="lanes" id="lanes"></div>
+  </section>
+
+  <!-- ---------------------------------------------------------- gpu -->
+  <section class="tab hidden" id="tab-gpu">
+    <div class="grid2">
+      <div class="card">
+        <h3>Your GPU</h3>
+        <dl class="kv" id="gpuInfo"></dl>
+        <div class="row">
+          <button class="primary" id="startBtn">Start GPU now</button>
+          <button class="danger" id="stopBtn2">Stop GPU</button>
+        </div>
+        <h3>Automatic stop</h3>
+        <label class="line">Stop when idle (no message) for <select id="idleSel"></select> min</label>
+        <label class="line">Stop when no tab of this site is open for <select id="awaySel"></select> min</label>
+        <p class="muted small">Two more safety nets run inside the GPU itself: a watchdog stops vLLM if it gets no requests for
+          the idle time + 5 min (in case this website is down), and Modal ends the GPU after 3 hours whatever happens.</p>
+      </div>
+      <div class="card">
+        <div class="row between"><h3>Running GPUs on your Modal account</h3><button id="gpuRefresh" class="small">Refresh</button></div>
+        <p class="muted small">Engines started by this site in your account, including from other tabs or computers.</p>
+        <ul id="gpuList" class="gpulist"><li class="muted">—</li></ul>
+        <h3>Your token</h3>
+        <button id="forgetBtn">Forget my token and disconnect</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row between"><h3>Engine log</h3>
+        <label class="check small"><input type="checkbox" id="hideHarmless" checked> hide expected warnings</label></div>
+      <pre id="engineLog" class="log tall"></pre>
+    </div>
+  </section>
+
+  <!-- ---------------------------------------------------------- about -->
+  <section class="tab hidden" id="tab-about">
+    <div class="card prose">
+      <h3>What happens when you send a message</h3>
+      <ol>
+        <li><b>The GPU starts on the first message</b> (not before), in your Modal account: a T4 running vLLM with
+          Qwen2.5-1.5B-Instruct and two LoRA adapters loaded next to it.</li>
+        <li><b>Two specialists read your message at the same time</b>, in one GPU batch: the <code>intent</code> adapter names
+          what you want, and the <code>triage</code> adapter rates the ticket. Their notes are added to the end of your message.</li>
+        <li><b>The base model answers with tools.</b> If your message names an order, the backend makes the first call
+          <code>tool_choice="required"</code> so the model must look it up instead of guessing; after the result it is
+          <code>"auto"</code>, so the model can answer. The tools run in the backend, on the orders table from your browser,
+          and every result carries the data revision (<code>as_of</code>).</li>
+        <li><b>Metrics are measured while the reply streams</b>: time to first token (TTFT), the mean gap between pieces
+          (inter-token latency), and tokens per second = (completion tokens − 1) ÷ (time from first to last piece).</li>
+        <li><b>The whole conversation is sent each time</b>, so the model sees earlier turns. The system prompt never changes,
+          so vLLM's prefix cache can reuse it: watch "cached" in the metrics.</li>
+      </ol>
+      <h3>How your token is kept safe</h3>
+      <p>The token is sent once to this site's backend, which keeps it only in memory and uses it only to call Modal; it is
+        never logged or stored on the server, and the page never puts it in a URL. "Remember my token" keeps it in your own
+        browser only. The GPU's API is protected by its own random key, derived on the server, so the Modal token is never
+        sent to the GPU either.</p>
+    </div>
+  </section>
+</main>
+
+<dialog id="promptDlg">
+  <div class="row between"><h3>The prompt the model reads <span class="muted small" id="promptMeta"></span></h3>
+    <button id="promptClose">Close</button></div>
+  <p class="muted small">This is your conversation after vLLM applies Qwen2.5's chat template (special tokens, the tool
+    definitions in the system turn, and the open assistant turn at the end).</p>
+  <pre id="promptText" class="log tall"></pre>
+</dialog>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

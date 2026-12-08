@@ -1,0 +1,8 @@
+# The website's backend (the GPU image installs vllm separately: engine/specs.py)
+fastapi==0.165.2
+uvicorn[standard]==0.56.0
+modal==1.7.0
+openai==3.66.0
+requests==2.34.2
+# tests only (FastAPI's TestClient)
+httpx==0.29.0
