@@ -205,10 +205,12 @@ function fmt(s) { s = Math.max(0, s | 0); return `${Math.floor(s / 60)}:${String
 
 // ------------------------------------------------------------------------------------------ orders table
 function loadDb() {
-  try { S.db = JSON.parse(localStorage.getItem(LS.db)); } catch { S.db = null; }
+  // This tab only (sessionStorage): a reload keeps your edits, a new tab or window starts from the shop's own orders.
+  localStorage.removeItem(LS.db);   // copies saved by older versions of the page
+  try { S.db = JSON.parse(sessionStorage.getItem(LS.db)); } catch { S.db = null; }
   if (!S.db || !S.db.orders) S.db = { rev: 1, orders: structuredClone(S.cfg.orders) };
 }
-function saveDb(bump) { if (bump) S.db.rev += 1; localStorage.setItem(LS.db, JSON.stringify(S.db)); renderDb(); }
+function saveDb(bump) { if (bump) S.db.rev += 1; sessionStorage.setItem(LS.db, JSON.stringify(S.db)); renderDb(); }
 
 function renderDb() {
   $("dbRev").textContent = `revision ${S.db.rev}`;
