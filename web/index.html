@@ -210,6 +210,56 @@
         browser only. The GPU's API is protected by its own random key, derived on the server, so the Modal token is never
         sent to the GPU either.</p>
     </div>
+    <div class="card prose limits">
+      <h3>⚠ Known limitations: what this demo shows, and what production would add</h3>
+      <p class="lead">This site runs a 1.5-billion-parameter model on a T4. It <b>will</b> make mistakes, and that is part of what the
+        site is for: seeing where an answer goes wrong, and <b>who</b> got it wrong (the model, the harness around it, or the
+        engine). The tools make the <i>facts</i> reliable; the model's <i>sentences</i> around them can still be wrong
+        (Session 3, [2:04]). Below are the ones seen on this site, in the lectures, or measured on a local copy of it.</p>
+      <div class="lim">
+        <h4>Skipping the tool <span class="tag lecture">lecture demo</span><span class="tag who">model</span></h4>
+        <dl><dt>What you may see</dt><dd>In <code>auto</code> mode a small model often answers without looking the order up, and can ask for an order number you already gave (Session 3, [1:43] and [1:50]).</dd>
+          <dt>Who got it wrong</dt><dd>The model decides whether to call a tool.</dd>
+          <dt>What this site does</dt><dd>When your message names an order, the first call is <code>"required"</code>, then <code>"auto"</code> so the model can answer from the result (the lecturer's own fix).</dd>
+          <dt>In production</dt><dd>An evaluation set that checks the tool call for each test question.</dd></dl>
+      </div>
+      <div class="lim">
+        <h4>Calling the wrong tool <span class="tag seen">measured, token-level trace</span><span class="tag who">model</span></h4>
+        <dl><dt>What you may see</dt><dd>With <code>"required"</code> the engine forces <i>a</i> tool call, but the model still picks which. After an order changed, it sometimes called <code>escalate_to_human</code> instead of <code>lookup_order</code>.</dd>
+          <dt>Who got it wrong</dt><dd>The model chooses the tool; the engine only enforces that there is one.</dd>
+          <dt>What this site does</dt><dd>Names the exact tool when it re-checks an order.</dd>
+          <dt>In production</dt><dd>The same, plus tests per tool.</dd></dl>
+      </div>
+      <div class="lim">
+        <h4>Data that changed during the conversation <span class="tag fixed">fixed: 5–6 → 10 of 10</span><span class="tag who">harness</span></h4>
+        <dl><dt>What you may see</dt><dd>Change an order's status on the right, then ask again: the earlier tool result is still in the conversation and looks just as true. Before the fix, 5–6 of 10 follow-ups were right.</dd>
+          <dt>Who got it wrong</dt><dd>The harness (this site's backend): it owns the context the model reads. The engine serves exactly what it is given.</dd>
+          <dt>What this site does</dt><dd>Every tool result carries <code>as_of: revision N</code>; when the orders are newer, the next turn re-checks <code>lookup_order</code> with a short note at the end of your message.</dd>
+          <dt>In production</dt><dd>Results that expire, and a re-check whenever the source changes.</dd></dl>
+      </div>
+      <div class="lim">
+        <h4>Apologising for an update <span class="tag open">still open</span><span class="tag seen">measured: 10 of 10 runs</span><span class="tag who">model</span></h4>
+        <dl><dt>What you may see</dt><dd>After an order changes, the answer states the new status correctly but opens with "I'm sorry, there seems to have been a mix-up", as if the earlier answer was a mistake rather than out of date.</dd>
+          <dt>Who got it wrong</dt><dd>The model's habit; a system-prompt sentence saying so made no measurable difference.</dd>
+          <dt>What this site does</dt><dd>Nothing yet: it is shown as it is.</dd>
+          <dt>In production</dt><dd>A larger model, or a short fine-tune on how to report a change.</dd></dl>
+      </div>
+      <div class="lim">
+        <h4>A right fact, a wrong sentence <span class="tag lecture">lecture: Session 3, [2:04]</span><span class="tag who">model</span></h4>
+        <dl><dt>What you may see</dt><dd>The status and carrier come from the tool, so they are right; the words around them can still add something the tool did not say (a delivery date, a promise, a misspelt name).</dd>
+          <dt>Who got it wrong</dt><dd>The model, when it phrases the result.</dd>
+          <dt>What this site does</dt><dd>The answer is shown next to the tool result, so you can compare them; "Final prompt" shows exactly what the model read.</dd>
+          <dt>In production</dt><dd>A check that every claim in the answer appears in a tool result.</dd></dl>
+      </div>
+      <h3>What a production app would add</h3>
+      <ul class="prod">
+        <li><b>A larger model</b> for the answers, keeping small adapters for narrow jobs.</li>
+        <li><b>Check the answer before showing it:</b> every number and name in the reply must appear in a tool result; if not, regenerate or show the tool result instead.</li>
+        <li><b>Tool results that state their scope</b> (for example "food_dining only", "order 4417 only"), so the model cannot widen them.</li>
+        <li><b>An evaluation set</b> of real questions with the expected tool calls and answers, run on every change to the prompt, tools or model.</li>
+        <li><b>Guardrails</b> on input and output, for example masking personal data before it reaches the model (Session 4, [0:36]).</li>
+        <li><b>Hand-off to a person</b> when the model is unsure or the customer is upset, and <b>monitoring</b> of mistakes in real chats (logged without tokens or personal data).</li></ul>
+    </div>
   </section>
 </main>
 

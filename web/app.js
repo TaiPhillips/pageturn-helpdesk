@@ -255,7 +255,7 @@ const GUIDE = [
 
 const SGKEY = 'a5.sg';
 const INTRO = 'Ask the help desk about an order, or use the suggested prompts below: six steps, each showing one feature (a tool call, multi-turn, changing the data, the LoRA adapters, speed, stopping the GPU).';
-const FOOT = 'Reset to defaults puts the model, temperature, conversation, orders and these steps back to how they started.';
+const FOOT = 'A 1.5B model will make mistakes: How it works → Known limitations lists the ones seen so far. Reset to defaults puts the model, temperature, conversation, orders and these steps back to how they started.';
 // The suggestions strip between the chat and the message box. Collapsed: every step's options as short buttons.
 // Expanded: the same steps with what to look for. A step is ticked once one of its options is used.
 const SG = { open: localStorage.getItem(SGKEY + ".open") === "1",

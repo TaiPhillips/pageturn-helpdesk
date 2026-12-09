@@ -123,3 +123,17 @@ button.suggest:hover:not(:disabled) { background: rgba(88,166,255,.12); }
 .messages { height: max(260px, calc(100vh - 560px)); }
 .sg-open .messages { height: max(200px, calc(72vh - 560px)); }
 #sgBody .guide { max-height: 28vh; }
+
+/* Known limitations card (How it works tab) */
+.limits { border-left: 4px solid var(--amber); background: #1a160c; }
+.limits h3 { color: #f2cc60; }
+.limits > p.lead { margin: 4px 0 12px; }
+.lim { border-top: 1px solid #3a3220; padding: 10px 0 4px; }
+.lim h4 { margin: 0 0 4px; font-size: 15px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lim dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 4px 0 6px; font-size: 14px; }
+.lim dt { color: var(--muted); } .lim dd { margin: 0; }
+.tag { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; letter-spacing: .02em; }
+.tag.seen { background: #4d3a12; color: #f2cc60; } .tag.lecture { background: #1f2d4d; color: #9cc3ff; }
+.tag.open { background: #5a1d1d; color: #ffa198; } .tag.fixed { background: #1f4d2b; color: #7ee787; }
+.tag.who { background: var(--panel2); color: var(--text); border: 1px solid var(--line); }
+.limits ul.prod li { margin: 4px 0; }
