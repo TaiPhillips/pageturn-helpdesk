@@ -101,3 +101,7 @@ label.changed select, label.changed input { border-color: var(--amber); }
 label.changed::after { content: "changed"; font-size: 11px; color: var(--amber); }
 .settings-tag { font-size: 12px; color: var(--muted); margin: 2px 0 0 2px; }
 #guideBody { max-height: 75vh; overflow-y: auto; }
+
+/* the Suggested prompts button, beside Send */
+button.suggest { background: transparent; color: var(--accent); border-color: var(--accent); white-space: nowrap; }
+button.suggest:hover:not(:disabled) { background: rgba(88,166,255,.12); }

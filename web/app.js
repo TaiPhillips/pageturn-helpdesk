@@ -266,7 +266,7 @@ function renderGuide(box, inDialog) {
     }
     li.append(acts, el("p", "look", g.look)); ol.append(li);
   }
-  box.append(ol, el("p", "guide-foot", "Reset to defaults puts the model, temperature, conversation and orders back to how they started. Guide reopens this list."));
+  box.append(ol, el("p", "guide-foot", "Reset to defaults puts the model, temperature, conversation and orders back to how they started. 💡 Suggested prompts (beside Send) reopens this list."));
 }
 function showEmptyGuide() { const d = el("div", "empty"); d.id = "emptyHint"; $("messages").textContent = ""; $("messages").append(d); renderGuide(d, false); }
 function openTab(name) { document.querySelector(`.tabs button[data-tab="${name}"]`).click(); }
