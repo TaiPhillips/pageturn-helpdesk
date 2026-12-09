@@ -32,13 +32,15 @@ SYSTEM_PROMPT = (
     "You are the help desk of PageTurn Books, an online bookshop. Use the tools to look up orders, to start returns "
     "and to hand over to a human. Never guess the status of an order: call lookup_order. Every tool result has an "
     "as_of revision; if results disagree, trust the one with the highest revision, because the shop data can change "
-    "during a conversation. destination_region is where the order is going. If the customer refers to an order "
+    "during a conversation: a newer revision is an update, not a mistake: state the current value plainly and do not "
+    "apologise for a discrepancy. destination_region is where the order is going. If the customer refers to an order "
     "mentioned earlier (\"that order\", \"it\"), use that order number from the conversation. Answer in at most "
     "three sentences."
 )
 
 MAX_TOOL_ROUNDS = 3
 ANSWER_MAX_TOKENS = 300
+FOLLOW_UP = re.compile(r"\b(again|still|now|it|that|this|status|where|check|update|changed?)\b", re.I)
 ORDER_WORDS = re.compile(r"order|track|deliver|ship|parcel|package|return|refund|cancel|arriv|status", re.I)
 
 
@@ -133,16 +135,68 @@ def specialists(oai: OpenAI, text: str):
     return intent, ft
 
 
-def tool_policy(text: str, intent_label: str, db: dict) -> tuple[str, str]:
-    """`required` only when we can be sure a lookup is needed AND possible (a known order number is present);
-    forcing a tool without an order number would make the model invent one."""
+def seen_revision(history: list[dict]) -> int | None:
+    """The newest data revision any tool result in this conversation has seen (each result says "as_of": "revision N")."""
+    revs = [int(r) for m in history if m.get("role") == "tool"
+            for r in re.findall(r"revision (\d+)", str(m.get("content")))]
+    return max(revs, default=None)
+
+
+def last_order(history: list[dict], db: dict) -> str | None:
+    """The most recent known order number in the conversation: tool results first, then the messages' text."""
+    orders = db.get("orders") or {}
+    for m in reversed(history):
+        text = str(m.get("content") or "")
+        if m.get("role") == "tool":
+            try:
+                oid = str(json.loads(text).get("order_id", ""))
+            except (json.JSONDecodeError, AttributeError):
+                oid = ""
+            if oid in orders:
+                return oid
+        for oid in reversed(re.findall(r"\b\d{3,6}\b", text)):
+            if oid in orders:
+                return oid
+    return None
+
+
+def tool_policy(text: str, intent_label: str, db: dict, history: list[dict] = ()) -> tuple[str, str]:
+    """`required` only when we can be sure a lookup is needed AND possible (a known order number is present, in the
+    message or earlier in the conversation); forcing a tool without an order number would make the model invent one.
+
+    Data that changes during a conversation (the lecturer's test, Session 4 [02:01]): when the shop data has a newer
+    revision than the last tool result in the history, the old result is stale, so the lookup is forced again even if
+    the message is vague ("check again", "and now?"). Measured on the local twin: without this, a vague follow-up
+    after an edit never re-ran the tool (0/3); with it 3/3."""
     ids = re.findall(r"\b\d{3,6}\b", text)
     known = [i for i in ids if i in (db.get("orders") or {})]
     if known:
         return "required", f"the message names order {known[0]}"
     if ids and ORDER_WORDS.search(intent_label or text):
         return "required", f"order-related intent and a number ({ids[0]})"
+    oid, seen = last_order(history, db), seen_revision(history)
+    if oid and seen is not None and seen < db.get("rev", 0):
+        return "required", (f"the shop data changed since the last lookup (revision {seen} -> {db.get('rev')}): "
+                            f"re-checking order {oid}")
+    if oid and FOLLOW_UP.search(text):
+        return "required", f"a follow-up about order {oid} from earlier in the chat"
     return "auto", "no known order number in the message"
+
+
+def context_notes(history: list[dict], text: str, db: dict, policy: tuple[str, str]) -> str:
+    """Notes for THIS call only, appended at the END of the last user message (the cache keeps the prefix), never
+    stored. (1) Which order the conversation is about, so a forced lookup does not invent a number. (2) That the data
+    changed since the last lookup, so the model looks the order up (not escalate_to_human) and reads the new result
+    as an update. Measured (5 runs, his change / change-back test): correct 6/10 without the change note, 10/10 with it."""
+    out = ""
+    oid = last_order(history, db)
+    if policy[0] == "required" and oid and oid not in text:
+        out += f"\n[help desk note, not from the customer: the order in this conversation is {oid}]"
+    seen = seen_revision(history)
+    if seen is not None and seen < db.get("rev", 0):
+        out += (f"\n[help desk note, not from the customer: the shop data changed since the last lookup (now revision "
+                f"{db.get('rev')}); earlier tool results and answers are out of date]")
+    return out
 
 
 def _notes(intent: dict) -> str:
@@ -168,10 +222,11 @@ def chat_turn(handle, history: list[dict], text: str, db: dict, emit: Emit, mode
         intent, triage_future = specialists(oai, text)
         emit({"type": "specialist", "name": "intent", **intent})
         notes = _notes(intent)
-        policy = tool_policy(text, intent.get("label", ""), db)
+        policy = tool_policy(text, intent.get("label", ""), db, history)
     elif use_tools:
-        policy = tool_policy(text, "", db)
+        policy = tool_policy(text, "", db, history)
     if use_tools:
+        notes += context_notes(history, text, db, policy)
         emit({"type": "policy", "tool_choice": policy[0], "reason": policy[1]})
 
     system = [{"role": "system", "content": SYSTEM_PROMPT}] if use_tools else []

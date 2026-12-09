@@ -77,6 +77,23 @@ class TestTools(unittest.TestCase):
         self.assertEqual(tool_policy("hello there", "", DB)[0], "auto")
         self.assertEqual(tool_policy("I have 3 books", "general", DB)[0], "auto")
 
+    def test_policy_after_the_data_changes(self):
+        """The lecturer's test: edit the data, then ask a vague follow-up. The lookup must run again."""
+        from backend.chat import context_notes
+        hist = [{"role": "user", "content": "Was my order 5120 delivered?"},
+                {"role": "tool", "tool_call_id": "c1", "content": json.dumps({"order_id": 5120, "as_of": "revision 1"})}]
+        changed, same = {"rev": 2, "orders": DEFAULT_ORDERS}, {"rev": 1, "orders": DEFAULT_ORDERS}
+        self.assertEqual(tool_policy("Can you check again where it went?", "switch_account", same)[0], "auto")  # before
+        p = tool_policy("Can you check again where it went?", "switch_account", changed, hist)
+        self.assertEqual(p[0], "required")
+        self.assertIn("changed since the last lookup", p[1])
+        self.assertEqual(tool_policy("Where is it now?", "", same, hist)[0], "required")      # follow-up about 5120
+        self.assertEqual(tool_policy("Do you sell gift cards?", "", same, hist)[0], "auto")   # unrelated: not forced
+        notes = context_notes(hist, "And now?", changed, p)
+        self.assertIn("order in this conversation is 5120", notes)
+        self.assertIn("now revision 2", notes)
+        self.assertEqual(context_notes(hist, "Do you sell gift cards?", same, ("auto", "")), "")
+
     def test_triage_parse_checks_finish_reason(self):
         self.assertEqual(_parse_triage('x {"a": 1} y', "stop"), {"a": 1})
         self.assertIsNone(_parse_triage('{"a": 1', "length"))
