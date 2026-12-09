@@ -238,6 +238,20 @@
           <dt>In production</dt><dd>Results that expire, and a re-check whenever the source changes.</dd></dl>
       </div>
       <div class="lim">
+        <h4>The wrong order number in a tool call <span class="tag fixed">fixed</span><span class="tag seen">found by the guided steps</span><span class="tag who">model</span></h4>
+        <dl><dt>What you may see</dt><dd>After several turns about order 4417, "I want to return Sapiens from order 3301" became <code>start_return(order_id: 4417)</code>: the model carried the earlier order over.</dd>
+          <dt>Who got it wrong</dt><dd>The model: the long conversation about 4417 outweighed the number in the new message.</dd>
+          <dt>What this site does</dt><dd>The harness checks the call: if your message names an order and the call uses another, the tool is not run; the model gets an error naming the right order and calls again.</dd>
+          <dt>In production</dt><dd>Validate every tool argument against what the user actually said and against the data, before running the tool.</dd></dl>
+      </div>
+      <div class="lim">
+        <h4>The triage adapter invents details <span class="tag seen">seen on this site</span><span class="tag open">shown as it is</span><span class="tag who">adapter</span></h4>
+        <dl><dt>What you may see</dt><dd>The triage adapter's opinion can mention products or prices that are not in the shop (for example a "Samsung Galaxy S24").</dd>
+          <dt>Who got it wrong</dt><dd>The adapter: it was fine-tuned on another company's support tickets and fills in details it learned there.</dd>
+          <dt>What this site does</dt><dd>Its opinion is shown for comparison only and is never given to the model that writes the answer.</dd>
+          <dt>In production</dt><dd>Fine-tune on your own tickets, and keep an adapter's output to the fields you need (for example a rating only).</dd></dl>
+      </div>
+      <div class="lim">
         <h4>Apologising for an update <span class="tag open">still open</span><span class="tag seen">measured: 10 of 10 runs</span><span class="tag who">model</span></h4>
         <dl><dt>What you may see</dt><dd>After an order changes, the answer states the new status correctly but opens with "I'm sorry, there seems to have been a mix-up", as if the earlier answer was a mistake rather than out of date.</dd>
           <dt>Who got it wrong</dt><dd>The model's habit; a system-prompt sentence saying so made no measurable difference.</dd>

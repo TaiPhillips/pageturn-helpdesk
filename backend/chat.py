@@ -142,6 +142,23 @@ def seen_revision(history: list[dict]) -> int | None:
     return max(revs, default=None)
 
 
+def wrong_order(name: str, arguments: str, text: str, db: dict) -> dict | None:
+    """Argument check by the harness: if the customer's message names orders and the model's call uses another one,
+    the call is not run; the model gets an error naming the right order and tries again. Seen in the guided steps:
+    after several turns about 4417, "return Sapiens from order 3301" became start_return(order_id=4417)."""
+    if name not in ("lookup_order", "start_return"):
+        return None
+    named = [o for o in dict.fromkeys(re.findall(r"\b\d{3,6}\b", text)) if o in (db.get("orders") or {})]
+    try:
+        got = str(json.loads(arguments or "{}").get("order_id", ""))
+    except (json.JSONDecodeError, AttributeError):
+        return None
+    if named and got and got not in named:
+        return {"error": f"the customer's message is about order {' and '.join(named)}, not {got}: "
+                         f"call {name} again with that order", "as_of": f"revision {db.get('rev', 0)}"}
+    return None
+
+
 def last_order(history: list[dict], db: dict) -> str | None:
     """The most recent known order number in the conversation: tool results first, then the messages' text."""
     orders = db.get("orders") or {}
@@ -279,7 +296,7 @@ def chat_turn(handle, history: list[dict], text: str, db: dict, emit: Emit, mode
                     "tool_calls": [{"id": c["id"], "type": "function",
                                     "function": {"name": c["name"], "arguments": c["arguments"]}} for c in calls]})
         for c in calls:
-            result = run_tool(c["name"], c["arguments"], db)
+            result = wrong_order(c["name"], c["arguments"], text, db) or run_tool(c["name"], c["arguments"], db)
             emit({"type": "tool", "name": c["name"], "arguments": c["arguments"], "result": result})
             new.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(result)})
     if triage_future is not None:

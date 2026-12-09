@@ -71,6 +71,16 @@ class TestTools(unittest.TestCase):
         self.assertIn("not delivered", run_tool("start_return", '{"order_id": 4417, "item_code": "BK-1184"}', DB)["error"])
         self.assertTrue(run_tool("start_return", '{"order_id": 3301, "item_code": "BK-5524"}', DB)["return_id"])
 
+    def test_wrong_order_in_the_call_is_not_run(self):
+        """Seen in the guided steps: after turns about 4417, "return Sapiens from order 3301" became a call for 4417."""
+        from backend.chat import wrong_order
+        msg = "I want to return Sapiens from order 3301, it arrived damaged."
+        err = wrong_order("start_return", '{"order_id": 4417, "item_code": "BK-1184"}', msg, DB)
+        self.assertIn("order 3301, not 4417", err["error"])
+        self.assertIsNone(wrong_order("start_return", '{"order_id": 3301, "item_code": "BK-5524"}', msg, DB))
+        self.assertIsNone(wrong_order("lookup_order", '{"order_id": 4417}', "And now?", DB))   # no order named: no check
+        self.assertIsNone(wrong_order("escalate_to_human", '{"reason": "x"}', msg, DB))
+
     def test_tool_policy(self):
         self.assertEqual(tool_policy("where is 4417?", "", DB)[0], "required")      # known order
         self.assertEqual(tool_policy("my order 9999 is late", "", DB)[0], "required")  # order words + number
