@@ -233,42 +233,72 @@ function renderDb() {
 // ------------------------------------------------------------------------------------------ guide + defaults
 // The guide is shown in the empty chat and in the Guide dialog. Each step: what to do (a prompt to send, or a one-click
 // change), then what to look for. Every step shows one feature of the assignment.
+const guideSteps = () => GUIDE;
 const GUIDE = [
-  { title: "A tool call", acts: [{ send: "Where is my order 4417? It's been 9 days!!" }],
+  { title: "A tool call", acts: [{ send: "Where is my order 4417? It's been 9 days!!", short: "Ask: where is order 4417?" }],
     look: "The first message starts your GPU (about 2 minutes, longer the very first time; progress is shown). Then look for the blue step (why the backend made the model call a tool), the amber step lookup_order with the shop's data, and an answer that uses it: shipped 9 days ago, DHL, to Kenya." },
-  { title: "Multi-turn: it remembers", acts: [{ send: "Which books are in that order?" }],
+  { title: "Multi-turn: it remembers", acts: [{ send: "Which books are in that order?", short: "Ask: which books?" }],
     look: "\"That order\" only makes sense because the whole conversation is sent again with each message. Compare \"in\" (prompt tokens) with the first reply, and see \"cached\": vLLM reuses the part it has already seen." },
   { title: "Change the data, ask again",
-    acts: [{ label: "Mark 4417 as lost in transit", run: () => setOrder("4417", "lost in transit") }, { send: "Where is my order 4417 now?" }],
+    acts: [{ label: "Mark 4417 as lost in transit", short: "Mark 4417 lost", run: () => setOrder("4417", "lost in transit") }, { send: "Where is my order 4417 now?", short: "Ask again" }],
     look: "The answer follows the new status, not the earlier tool result. The orders on the right live in your browser and are sent with each message; you can edit any of them." },
   { title: "The LoRA adapters",
-    acts: [{ send: "I want to return Sapiens from order 3301, it arrived damaged." },
-           { label: "Use the intent adapter only", run: () => setModel("intent") },
-           { send: "I want to return Sapiens from order 3301, it arrived damaged." }],
+    acts: [{ send: "I want to return Sapiens from order 3301, it arrived damaged.", short: "Ask: return Sapiens" },
+           { label: "Use the intent adapter only", short: "Intent adapter only", run: () => setModel("intent") },
+           { send: "I want to return Sapiens from order 3301, it arrived damaged.", short: "Same message again" }],
     look: "The purple steps are two LoRA adapters on the same base model: intent names what you want, triage rates the ticket. With \"intent adapter only\" chosen, the same message gets the adapter's own trained answer instead of a reply." },
-  { title: "Speed, measured while it streams", acts: [{ label: "Open the adapter arena", run: () => openTab("arena") }],
+  { title: "Speed, measured while it streams", acts: [{ label: "Open the adapter arena", short: "Open adapter arena", run: () => openTab("arena") }],
     look: "The grey line under each reply: TTFT (time to the first token), ITL (the gap between tokens), tok/s, tokens in and out, cached. In the arena, the base model and both adapters answer the same prompt side by side." },
-  { title: "Stop the GPU", acts: [{ label: "Open GPU & settings", run: () => openTab("gpu") }],
+  { title: "Stop the GPU", acts: [{ label: "Open GPU & settings", short: "Open GPU & settings", run: () => openTab("gpu") }],
     look: "Press Stop GPU at the top when you are done. If you forget, it stops itself after the idle time chosen on that tab." },
 ];
 
-function renderGuide(box, inDialog) {
-  box.textContent = "";
-  if (!inDialog) box.append(el("p", "guide-intro", "Ask the help desk about an order, or try this in order:"));
-  const ol = el("ol", "guide");
-  for (const g of GUIDE) {
-    const li = el("li"); li.append(el("b", "", g.title));
-    const acts = el("div", "acts");
-    for (const a of g.acts) {
-      const b = a.send ? el("button", "chip", a.send) : el("button", "do", a.label);
-      b.onclick = () => { if (inDialog) $("guideDlg").close(); if (a.send) send(a.send); else a.run(); };
-      acts.append(b);
-    }
-    li.append(acts, el("p", "look", g.look)); ol.append(li);
-  }
-  box.append(ol, el("p", "guide-foot", "Reset to defaults puts the model, temperature, conversation and orders back to how they started. 💡 Suggested prompts (beside Send) reopens this list."));
+const SGKEY = 'a5.sg';
+const INTRO = 'Ask the help desk about an order, or use the suggested prompts below: six steps, each showing one feature (a tool call, multi-turn, changing the data, the LoRA adapters, speed, stopping the GPU).';
+const FOOT = 'Reset to defaults puts the model, temperature, conversation, orders and these steps back to how they started.';
+// The suggestions strip between the chat and the message box. Collapsed: every step's options as short buttons.
+// Expanded: the same steps with what to look for. A step is ticked once one of its options is used.
+const SG = { open: localStorage.getItem(SGKEY + ".open") === "1",
+  done: new Set((() => { try { return JSON.parse(sessionStorage.getItem(SGKEY + ".done")) || []; } catch { return []; } })()) };
+function sgSave() { localStorage.setItem(SGKEY + ".open", SG.open ? "1" : "0"); sessionStorage.setItem(SGKEY + ".done", JSON.stringify([...SG.done])); }
+function runAct(a, i) { SG.done.add(i); sgSave(); renderStrip(); if (a.send) send(a.send); else a.run(); }
+function actButton(a, i, short) {
+  const b = a.send ? el("button", "chip", short ? a.short : a.send) : el("button", "do", short ? a.short : a.label);
+  b.type = "button"; b.title = a.send || a.label; b.onclick = () => runAct(a, i); return b;
 }
-function showEmptyGuide() { const d = el("div", "empty"); d.id = "emptyHint"; $("messages").textContent = ""; $("messages").append(d); renderGuide(d, false); }
+function renderStrip() {
+  const steps = guideSteps(), next = steps.findIndex((_, i) => !SG.done.has(i));
+  $("sgProgress").textContent = next < 0 ? `all ${steps.length} steps tried ✓` :
+    `${SG.done.size} of ${steps.length} tried · next: ${next + 1}. ${steps[next].title}`;
+  $("sgToggle").textContent = SG.open ? "Hide explanations ▴" : "Show explanations ▾";
+  document.body.classList.toggle("sg-open", SG.open);
+  const body = $("sgBody"); body.textContent = "";
+  if (!SG.open) {
+    const flow = el("div", "sg-flow");
+    steps.forEach((g, i) => {
+      const grp = el("div", "sg-step" + (SG.done.has(i) ? " done" : "") + (i === next ? " next" : ""));
+      grp.title = `${i + 1}. ${g.title}`;
+      grp.append(el("span", "sg-num", SG.done.has(i) ? "✓" : String(i + 1)));
+      for (const a of g.acts) grp.append(actButton(a, i, true));
+      flow.append(grp);
+    });
+    body.append(flow);
+  } else {
+    const ol = el("ol", "guide");
+    steps.forEach((g, i) => {
+      const li = el("li", (SG.done.has(i) ? "done" : "") + (i === next ? " next" : ""));
+      li.append(el("b", "", g.title));
+      const acts = el("div", "acts"); for (const a of g.acts) acts.append(actButton(a, i, false));
+      li.append(acts, el("p", "look", g.look)); ol.append(li);
+    });
+    body.append(ol, el("p", "guide-foot", FOOT));
+  }
+}
+function showEmptyGuide() {
+  const d = el("div", "empty"); d.id = "emptyHint";
+  d.append(el("p", "", INTRO), el("p", "muted small", "Show explanations (below, on the right) says what each one demonstrates and what to look for."));
+  $("messages").textContent = ""; $("messages").append(d);
+}
 function openTab(name) { document.querySelector(`.tabs button[data-tab="${name}"]`).click(); }
 function setOrder(id, status) { if (S.db.orders[id]) { S.db.orders[id].status = status; saveDb(true); } }
 function setModel(v) { $("modelSel").value = v; markChanged(); }
@@ -283,7 +313,7 @@ function resetAll() {
   if ((S.history.length || dbChanged) &&
       !confirm("Reset to defaults? This clears the conversation, sets Model and Temperature back, and restores the orders.")) return;
   $("modelSel").value = DEFAULTS.model; $("temp").value = DEFAULTS.temp; $("tempVal").textContent = DEFAULTS.temp; markChanged();
-  S.history = []; saveHistory(); showEmptyGuide();
+  S.history = []; saveHistory(); showEmptyGuide(); SG.done.clear(); sgSave(); renderStrip();
   if (dbChanged) { S.db = { rev: S.db.rev + 1, orders: structuredClone(S.cfg.orders) }; saveDb(false); }
 }
 
@@ -457,7 +487,7 @@ async function init() {
   for (const t of S.cfg.tools) $("toolList").append(el("li", "", `${t.function.name}: ${t.function.description}`));
   loadDb(); renderDb();
   try { S.history = JSON.parse(sessionStorage.getItem(SS.history)) || []; } catch { S.history = []; }
-  showEmptyGuide(); renderHistory(); markChanged();
+  showEmptyGuide(); renderHistory(); markChanged(); renderStrip();
 
   document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
@@ -490,8 +520,7 @@ async function init() {
   $("modelSel").onchange = markChanged;
   $("newChat").onclick = () => { S.history = []; saveHistory(); showEmptyGuide(); };
   $("resetAll").onclick = resetAll;
-  $("guideBtn").onclick = () => { renderGuide($("guideBody"), true); $("guideDlg").showModal(); };
-  $("guideClose").onclick = () => $("guideDlg").close();
+  $("sgToggle").onclick = () => { SG.open = !SG.open; sgSave(); renderStrip(); };
   $("resetDb").onclick = () => { S.db = { rev: S.db.rev + 1, orders: structuredClone(S.cfg.orders) }; saveDb(false); };
   $("chatForm").onsubmit = (e) => { e.preventDefault(); const t = $("chatInput").value; $("chatInput").value = ""; send(t); };
   $("chatInput").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("chatForm").requestSubmit(); } };

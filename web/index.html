@@ -98,11 +98,15 @@
         <div id="messages" class="messages">
           <div class="empty" id="emptyHint"></div>
         </div>
+        <section id="sgStrip" class="sg-strip">
+          <div class="sg-head"><span><b>💡 Suggested prompts</b> <span class="muted" id="sgProgress"></span></span>
+            <button type="button" id="sgToggle" class="suggest small"></button></div>
+          <div id="sgBody"></div>
+        </section>
         <form id="chatForm" class="composer">
           <textarea id="chatInput" rows="2" placeholder="Message the help desk… (Enter to send, Shift+Enter for a new line)"></textarea>
           <div class="col">
             <button class="primary" id="sendBtn" type="submit">Send</button>
-            <button type="button" id="guideBtn" class="suggest small">💡 Suggested prompts</button>
             <button type="button" id="promptBtn" class="small">Final prompt</button>
           </div>
         </form>
@@ -208,11 +212,6 @@
     </div>
   </section>
 </main>
-
-<dialog id="guideDlg">
-  <div class="row between"><h3>Suggested prompts: try them in order</h3><button id="guideClose">Close</button></div>
-  <div id="guideBody"></div>
-</dialog>
 
 <dialog id="promptDlg">
   <div class="row between"><h3>The prompt the model reads <span class="muted small" id="promptMeta"></span></h3>
