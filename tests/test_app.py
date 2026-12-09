@@ -87,6 +87,10 @@ class TestTools(unittest.TestCase):
         p = tool_policy("Can you check again where it went?", "switch_account", changed, hist)
         self.assertEqual(p[0], "required")
         self.assertIn("changed since the last lookup", p[1])
+        from backend.chat import choice_for, choice_label
+        self.assertEqual(choice_for(p), {"type": "function", "function": {"name": "lookup_order"}})   # the tool is named
+        self.assertEqual(choice_label(choice_for(p)), "lookup_order (named)")
+        self.assertEqual(choice_for(tool_policy("where is 4417?", "", DB)), "required")
         self.assertEqual(tool_policy("Where is it now?", "", same, hist)[0], "required")      # follow-up about 5120
         self.assertEqual(tool_policy("Do you sell gift cards?", "", same, hist)[0], "auto")   # unrelated: not forced
         notes = context_notes(hist, "And now?", changed, p)

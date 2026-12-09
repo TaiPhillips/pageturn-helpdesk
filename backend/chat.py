@@ -176,11 +176,23 @@ def tool_policy(text: str, intent_label: str, db: dict, history: list[dict] = ()
         return "required", f"order-related intent and a number ({ids[0]})"
     oid, seen = last_order(history, db), seen_revision(history)
     if oid and seen is not None and seen < db.get("rev", 0):
+        # The harness knows WHICH lookup went stale, so it names the tool: with plain "required" the engine's grammar
+        # forces a tool call but the model still picks the name (measured: escalate_to_human on "And now?").
         return "required", (f"the shop data changed since the last lookup (revision {seen} -> {db.get('rev')}): "
-                            f"re-checking order {oid}")
+                            f"re-checking order {oid} with lookup_order"), "lookup_order"
     if oid and FOLLOW_UP.search(text):
         return "required", f"a follow-up about order {oid} from earlier in the chat"
     return "auto", "no known order number in the message"
+
+
+def choice_for(policy: tuple) -> str | dict:
+    """The first round's tool_choice: a named tool when the policy names one, else "required"."""
+    return {"type": "function", "function": {"name": policy[2]}} if len(policy) > 2 else "required"
+
+
+def choice_label(choice) -> str | None:
+    """What the page shows: "lookup_order (named)" for a named tool, else the string itself."""
+    return f"{choice['function']['name']} (named)" if isinstance(choice, dict) else choice
 
 
 def context_notes(history: list[dict], text: str, db: dict, policy: tuple[str, str]) -> str:
@@ -227,7 +239,8 @@ def chat_turn(handle, history: list[dict], text: str, db: dict, emit: Emit, mode
         policy = tool_policy(text, "", db, history)
     if use_tools:
         notes += context_notes(history, text, db, policy)
-        emit({"type": "policy", "tool_choice": policy[0], "reason": policy[1]})
+        emit({"type": "policy", "tool_choice": choice_label(choice_for(policy)) if policy[0] == "required" else policy[0],
+              "reason": policy[1]})
 
     system = [{"role": "system", "content": SYSTEM_PROMPT}] if use_tools else []
     for rnd in range(MAX_TOOL_ROUNDS + 1):
@@ -236,14 +249,14 @@ def chat_turn(handle, history: list[dict], text: str, db: dict, emit: Emit, mode
         kw = dict(model=call_model, messages=msgs, max_tokens=ANSWER_MAX_TOKENS, temperature=temperature)
         if use_tools:
             kw["tools"] = TOOLS
-            kw["tool_choice"] = ("required" if rnd == 0 and policy[0] == "required" else
+            kw["tool_choice"] = (choice_for(policy) if rnd == 0 and policy[0] == "required" else
                                  "none" if rnd == MAX_TOOL_ROUNDS else "auto")
         emit({"type": "stage", "stage": "answer" if rnd == 0 else f"answer after tools (round {rnd + 1})",
-              "tool_choice": kw.get("tool_choice"), "messages": msgs})
+              "tool_choice": choice_label(kw.get("tool_choice")), "messages": msgs})
         content, calls, m = stream_call(oai, emit, "main", **kw)
         calls = [c for c in calls if c["name"]]
         m["round"] = rnd + 1
-        m["tool_choice"] = kw.get("tool_choice")
+        m["tool_choice"] = choice_label(kw.get("tool_choice"))
         emit({"type": "metrics", "lane": "main", **m})
 
         if not calls and "<tool_call>" in content:
