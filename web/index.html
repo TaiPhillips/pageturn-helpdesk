@@ -239,9 +239,9 @@
       </div>
       <div class="lim">
         <h4>The wrong order number in a tool call <span class="tag fixed">fixed</span><span class="tag seen">found by the guided steps</span><span class="tag who">model</span></h4>
-        <dl><dt>What you may see</dt><dd>After several turns about order 4417, "I want to return Sapiens from order 3301" became <code>start_return(order_id: 4417)</code>: the model carried the earlier order over.</dd>
+        <dl><dt>What you may see</dt><dd>After several turns about order 4417, "I want to return Sapiens from order 3301" became <code>start_return(order_id: 4417)</code> with Dune's item code: the model carried the earlier order over. Told only the right order, it kept Dune's code.</dd>
           <dt>Who got it wrong</dt><dd>The model: the long conversation about 4417 outweighed the number in the new message.</dd>
-          <dt>What this site does</dt><dd>The harness checks the call: if your message names an order and the call uses another, the tool is not run; the model gets an error naming the right order and calls again.</dd>
+          <dt>What this site does</dt><dd>The harness checks the call before running it: if your message names an order (and a book title) and the call uses something else, the tool is not run; the model is told the exact arguments and must call that tool again. Measured: the wrong call, then the forced retry with order 3301 and Sapiens' code, and the return goes through.</dd>
           <dt>In production</dt><dd>Validate every tool argument against what the user actually said and against the data, before running the tool.</dd></dl>
       </div>
       <div class="lim">

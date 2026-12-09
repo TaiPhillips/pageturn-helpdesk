@@ -69,8 +69,8 @@ def run_tool(name: str, arguments: str, db: dict) -> dict:
             return {"error": f"no order {args.get('order_id')}", "as_of": as_of}
         codes = {i["code"] for i in o.get("items", [])}
         if args.get("item_code") not in codes:
-            return {"error": f"order {args.get('order_id')} has no item {args.get('item_code')}",
-                    "items": sorted(codes), "as_of": as_of}
+            return {"error": f"order {args.get('order_id')} has no item {args.get('item_code')}: use one of its item codes",
+                    "items": [{"code": i["code"], "title": i.get("title")} for i in o.get("items", [])], "as_of": as_of}
         if o.get("status") != "delivered":
             return {"error": f"order {args.get('order_id')} is '{o.get('status')}', not delivered yet", "as_of": as_of}
         return {"return_id": f"R-{args['order_id']}-{args['item_code']}", "label": "emailed to the customer",

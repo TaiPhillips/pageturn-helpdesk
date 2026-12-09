@@ -143,20 +143,33 @@ def seen_revision(history: list[dict]) -> int | None:
 
 
 def wrong_order(name: str, arguments: str, text: str, db: dict) -> dict | None:
-    """Argument check by the harness: if the customer's message names orders and the model's call uses another one,
-    the call is not run; the model gets an error naming the right order and tries again. Seen in the guided steps:
-    after several turns about 4417, "return Sapiens from order 3301" became start_return(order_id=4417)."""
+    """Argument check by the harness, before a tool runs. If the customer's message names an order (and, for a return,
+    an item title) and the model's call uses something else, the call is not run; the model gets an error that spells
+    out the right arguments and must call again. Seen in the guided steps: after turns about order 4417 (Dune),
+    "return Sapiens from order 3301" became start_return(4417, Dune's code), then (3301, Dune's code)."""
     if name not in ("lookup_order", "start_return"):
         return None
-    named = [o for o in dict.fromkeys(re.findall(r"\b\d{3,6}\b", text)) if o in (db.get("orders") or {})]
+    orders = db.get("orders") or {}
+    named = [o for o in dict.fromkeys(re.findall(r"\b\d{3,6}\b", text)) if o in orders]
     try:
-        got = str(json.loads(arguments or "{}").get("order_id", ""))
+        args = json.loads(arguments or "{}")
+        got, item = str(args.get("order_id", "")), str(args.get("item_code", ""))
     except (json.JSONDecodeError, AttributeError):
         return None
-    if named and got and got not in named:
-        return {"error": f"the customer's message is about order {' and '.join(named)}, not {got}: "
-                         f"call {name} again with that order", "as_of": f"revision {db.get('rev', 0)}"}
-    return None
+    if not named or not got:
+        return None
+    oid = got if got in named else named[0]
+    want = dict(args, order_id=int(oid) if oid.isdigit() else oid)
+    if name == "start_return":
+        low = text.lower()
+        meant = [i for i in orders[oid].get("items", []) if i.get("title") and
+                 i["title"].split(" (")[0].lower() in low]
+        if len(meant) == 1:
+            want["item_code"] = meant[0]["code"]
+    if got == oid and str(want.get("item_code", "")) == item:
+        return None
+    return {"error": f"these arguments do not match the customer's message: call {name} again with exactly "
+                     f"{json.dumps(want)}", "as_of": f"revision {db.get('rev', 0)}"}
 
 
 def last_order(history: list[dict], db: dict) -> str | None:
@@ -260,6 +273,7 @@ def chat_turn(handle, history: list[dict], text: str, db: dict, emit: Emit, mode
               "reason": policy[1]})
 
     system = [{"role": "system", "content": SYSTEM_PROMPT}] if use_tools else []
+    retry = None   # a tool the harness rejected for the wrong order: the next round must call it again
     for rnd in range(MAX_TOOL_ROUNDS + 1):
         last_user = {"role": "user", "content": text + notes}
         msgs = system + history + [last_user] + new[1:]
@@ -267,7 +281,9 @@ def chat_turn(handle, history: list[dict], text: str, db: dict, emit: Emit, mode
         if use_tools:
             kw["tools"] = TOOLS
             kw["tool_choice"] = (choice_for(policy) if rnd == 0 and policy[0] == "required" else
-                                 "none" if rnd == MAX_TOOL_ROUNDS else "auto")
+                                 "none" if rnd == MAX_TOOL_ROUNDS else
+                                 {"type": "function", "function": {"name": retry}} if retry else "auto")
+            retry = None
         emit({"type": "stage", "stage": "answer" if rnd == 0 else f"answer after tools (round {rnd + 1})",
               "tool_choice": choice_label(kw.get("tool_choice")), "messages": msgs})
         content, calls, m = stream_call(oai, emit, "main", **kw)
@@ -296,7 +312,9 @@ def chat_turn(handle, history: list[dict], text: str, db: dict, emit: Emit, mode
                     "tool_calls": [{"id": c["id"], "type": "function",
                                     "function": {"name": c["name"], "arguments": c["arguments"]}} for c in calls]})
         for c in calls:
-            result = wrong_order(c["name"], c["arguments"], text, db) or run_tool(c["name"], c["arguments"], db)
+            bad = wrong_order(c["name"], c["arguments"], text, db)
+            retry = c["name"] if bad else retry
+            result = bad or run_tool(c["name"], c["arguments"], db)
             emit({"type": "tool", "name": c["name"], "arguments": c["arguments"], "result": result})
             new.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(result)})
     if triage_future is not None:

@@ -76,7 +76,8 @@ class TestTools(unittest.TestCase):
         from backend.chat import wrong_order
         msg = "I want to return Sapiens from order 3301, it arrived damaged."
         err = wrong_order("start_return", '{"order_id": 4417, "item_code": "BK-1184"}', msg, DB)
-        self.assertIn("order 3301, not 4417", err["error"])
+        self.assertIn('{"order_id": 3301, "item_code": "BK-5524"}', err["error"])
+        self.assertIn("BK-5524", wrong_order("start_return", '{"order_id": 3301, "item_code": "BK-1184"}', msg, DB)["error"])
         self.assertIsNone(wrong_order("start_return", '{"order_id": 3301, "item_code": "BK-5524"}', msg, DB))
         self.assertIsNone(wrong_order("lookup_order", '{"order_id": 4417}', "And now?", DB))   # no order named: no check
         self.assertIsNone(wrong_order("escalate_to_human", '{"reason": "x"}', msg, DB))
