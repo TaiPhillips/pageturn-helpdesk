@@ -230,6 +230,63 @@ function renderDb() {
   }
 }
 
+// ------------------------------------------------------------------------------------------ guide + defaults
+// The guide is shown in the empty chat and in the Guide dialog. Each step: what to do (a prompt to send, or a one-click
+// change), then what to look for. Every step shows one feature of the assignment.
+const GUIDE = [
+  { title: "A tool call", acts: [{ send: "Where is my order 4417? It's been 9 days!!" }],
+    look: "The first message starts your GPU (about 2 minutes, longer the very first time; progress is shown). Then look for the blue step (why the backend made the model call a tool), the amber step lookup_order with the shop's data, and an answer that uses it: shipped 9 days ago, DHL, to Kenya." },
+  { title: "Multi-turn: it remembers", acts: [{ send: "Which books are in that order?" }],
+    look: "\"That order\" only makes sense because the whole conversation is sent again with each message. Compare \"in\" (prompt tokens) with the first reply, and see \"cached\": vLLM reuses the part it has already seen." },
+  { title: "Change the data, ask again",
+    acts: [{ label: "Mark 4417 as lost in transit", run: () => setOrder("4417", "lost in transit") }, { send: "Where is my order 4417 now?" }],
+    look: "The answer follows the new status, not the earlier tool result. The orders on the right live in your browser and are sent with each message; you can edit any of them." },
+  { title: "The LoRA adapters",
+    acts: [{ send: "I want to return Sapiens from order 3301, it arrived damaged." },
+           { label: "Use the intent adapter only", run: () => setModel("intent") },
+           { send: "I want to return Sapiens from order 3301, it arrived damaged." }],
+    look: "The purple steps are two LoRA adapters on the same base model: intent names what you want, triage rates the ticket. With \"intent adapter only\" chosen, the same message gets the adapter's own trained answer instead of a reply." },
+  { title: "Speed, measured while it streams", acts: [{ label: "Open the adapter arena", run: () => openTab("arena") }],
+    look: "The grey line under each reply: TTFT (time to the first token), ITL (the gap between tokens), tok/s, tokens in and out, cached. In the arena, the base model and both adapters answer the same prompt side by side." },
+  { title: "Stop the GPU", acts: [{ label: "Open GPU & settings", run: () => openTab("gpu") }],
+    look: "Press Stop GPU at the top when you are done. If you forget, it stops itself after the idle time chosen on that tab." },
+];
+
+function renderGuide(box, inDialog) {
+  box.textContent = "";
+  if (!inDialog) box.append(el("p", "guide-intro", "Ask the help desk about an order, or try this in order:"));
+  const ol = el("ol", "guide");
+  for (const g of GUIDE) {
+    const li = el("li"); li.append(el("b", "", g.title));
+    const acts = el("div", "acts");
+    for (const a of g.acts) {
+      const b = a.send ? el("button", "chip", a.send) : el("button", "do", a.label);
+      b.onclick = () => { if (inDialog) $("guideDlg").close(); if (a.send) send(a.send); else a.run(); };
+      acts.append(b);
+    }
+    li.append(acts, el("p", "look", g.look)); ol.append(li);
+  }
+  box.append(ol, el("p", "guide-foot", "Reset to defaults puts the model, temperature, conversation and orders back to how they started. Guide reopens this list."));
+}
+function showEmptyGuide() { const d = el("div", "empty"); d.id = "emptyHint"; $("messages").textContent = ""; $("messages").append(d); renderGuide(d, false); }
+function openTab(name) { document.querySelector(`.tabs button[data-tab="${name}"]`).click(); }
+function setOrder(id, status) { if (S.db.orders[id]) { S.db.orders[id].status = status; saveDb(true); } }
+function setModel(v) { $("modelSel").value = v; markChanged(); }
+
+const DEFAULTS = { model: "helpdesk", temp: "0.3" };
+function markChanged() {
+  $("modelSel").closest("label").classList.toggle("changed", $("modelSel").value !== DEFAULTS.model);
+  $("temp").closest("label").classList.toggle("changed", $("temp").value !== DEFAULTS.temp);
+}
+function resetAll() {
+  const dbChanged = JSON.stringify(S.db.orders) !== JSON.stringify(S.cfg.orders);
+  if ((S.history.length || dbChanged) &&
+      !confirm("Reset to defaults? This clears the conversation, sets Model and Temperature back, and restores the orders.")) return;
+  $("modelSel").value = DEFAULTS.model; $("temp").value = DEFAULTS.temp; $("tempVal").textContent = DEFAULTS.temp; markChanged();
+  S.history = []; saveHistory(); showEmptyGuide();
+  if (dbChanged) { S.db = { rev: S.db.rev + 1, orders: structuredClone(S.cfg.orders) }; saveDb(false); }
+}
+
 // ------------------------------------------------------------------------------------------ chat
 function saveHistory() { sessionStorage.setItem(SS.history, JSON.stringify(S.history)); }
 
@@ -279,6 +336,7 @@ async function send(text) {
   let answer = null; const t0 = performance.now(); let firstAt = null;
   const ensureAnswer = () => { if (!answer) { answer = el("div", "answer"); bot.append(answer); } return answer; };
   const body = { text, history: S.history, db: S.db, model: $("modelSel").value, temperature: +$("temp").value };
+  const tag = `settings: ${$("modelSel").selectedOptions[0].textContent.split(":")[0]} · temperature ${body.temperature} · orders revision ${S.db.rev}`;
   try {
     await withSession(() => sse("/api/chat", body, (ev) => {
       switch (ev.type) {
@@ -297,7 +355,7 @@ async function send(text) {
         case "warning": bot.append(step("warn", ev.text)); break;
         case "done":
           S.history.push(...ev.new_messages); saveHistory();
-          bot.append(el("div", "metrics", `turn ${ev.turn_ms} ms in total`));
+          bot.append(el("div", "metrics", `turn ${ev.turn_ms} ms in total`), el("div", "settings-tag", tag));
           break;
         case "error": bot.append(step("warn", "Error", ev.message)); break;
       }
@@ -399,7 +457,7 @@ async function init() {
   for (const t of S.cfg.tools) $("toolList").append(el("li", "", `${t.function.name}: ${t.function.description}`));
   loadDb(); renderDb();
   try { S.history = JSON.parse(sessionStorage.getItem(SS.history)) || []; } catch { S.history = []; }
-  renderHistory();
+  showEmptyGuide(); renderHistory(); markChanged();
 
   document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
@@ -428,12 +486,15 @@ async function init() {
   };
   $("showLog").onchange = () => $("startLog").classList.toggle("hidden", !$("showLog").checked);
   $("hideHarmless").onchange = () => { $("engineLog").textContent = ""; };
-  $("temp").oninput = () => { $("tempVal").textContent = $("temp").value; };
-  $("newChat").onclick = () => { S.history = []; saveHistory(); $("messages").textContent = ""; };
+  $("temp").oninput = () => { $("tempVal").textContent = $("temp").value; markChanged(); };
+  $("modelSel").onchange = markChanged;
+  $("newChat").onclick = () => { S.history = []; saveHistory(); showEmptyGuide(); };
+  $("resetAll").onclick = resetAll;
+  $("guideBtn").onclick = () => { renderGuide($("guideBody"), true); $("guideDlg").showModal(); };
+  $("guideClose").onclick = () => $("guideDlg").close();
   $("resetDb").onclick = () => { S.db = { rev: S.db.rev + 1, orders: structuredClone(S.cfg.orders) }; saveDb(false); };
   $("chatForm").onsubmit = (e) => { e.preventDefault(); const t = $("chatInput").value; $("chatInput").value = ""; send(t); };
   $("chatInput").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("chatForm").requestSubmit(); } };
-  document.querySelectorAll("#emptyHint .chip").forEach((c) => c.onclick = () => send(c.textContent));
   document.querySelectorAll(".a-preset").forEach((c) => c.onclick = () => { $("arenaPrompt").value = c.textContent; });
   $("arenaRun").onclick = runArena;
   $("promptBtn").onclick = showPrompt;

@@ -86,3 +86,18 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--l
 dialog::backdrop { background: rgba(0,0,0,.6); }
 @media (max-width: 900px) { .chatgrid, .grid2 { grid-template-columns: 1fr; } .progress .phases { columns: 1; } }
 label.line { display: flex; margin: 8px 0; }
+
+/* guide (empty chat + Guide dialog) and changed settings */
+.guide { margin: 0; padding-left: 22px; color: var(--text); }
+.guide > li { margin: 0 0 12px; }
+.guide > li > b { display: block; }
+.guide .acts { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 4px 0 2px; }
+.guide .do { font-size: 13px; padding: 3px 10px; border-style: dashed; }
+.guide .look { color: var(--muted); font-size: 13px; margin: 2px 0 0; }
+.guide-intro { margin: 0 0 10px; }
+.guide-foot { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+label.changed { color: var(--amber); }
+label.changed select, label.changed input { border-color: var(--amber); }
+label.changed::after { content: "changed"; font-size: 11px; color: var(--amber); }
+.settings-tag { font-size: 12px; color: var(--muted); margin: 2px 0 0 2px; }
+#guideBody { max-height: 75vh; overflow-y: auto; }

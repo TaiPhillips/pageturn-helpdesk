@@ -93,15 +93,11 @@
             </select></label>
           <label>Temperature <input type="range" id="temp" min="0" max="1.5" step="0.1" value="0.3"><span id="tempVal">0.3</span></label>
           <button id="newChat">New conversation</button>
+          <button id="resetAll" title="Model, temperature, conversation and orders back to how they started">Reset to defaults</button>
+          <button id="guideBtn" class="small">Guide</button>
         </div>
         <div id="messages" class="messages">
-          <div class="empty" id="emptyHint">
-            <p>Ask the help desk about an order. Try:</p>
-            <button class="chip">Where is my order 4417? It's been 9 days!!</button>
-            <button class="chip">Which books are in that order?</button>
-            <button class="chip">I want to return Sapiens from order 3301, it arrived damaged.</button>
-            <p class="muted small">The first message starts your GPU. Edit an order on the right, then ask again: the answer follows the new data.</p>
-          </div>
+          <div class="empty" id="emptyHint"></div>
         </div>
         <form id="chatForm" class="composer">
           <textarea id="chatInput" rows="2" placeholder="Message the help desk… (Enter to send, Shift+Enter for a new line)"></textarea>
@@ -139,6 +135,10 @@
         <button class="chip a-preset">The book arrived with torn pages and I want my money back now.</button>
         <button class="chip a-preset">Write a one-line slogan for a small bookshop.</button>
       </div>
+      <p class="muted small">Try them in order. A support question: <code>intent</code> answers with a label, <code>triage</code> with
+        a rating, the base model with a reply. An angry refund: the same jobs, a different ticket. A slogan: nothing like the
+        adapters' training, so they still answer in their own format; the base model writes the slogan. Then compare the
+        wall time of "together" and "one after another".</p>
       <div class="row">
         <label class="check"><input type="checkbox" class="a-model" value="qwen25" checked> base (qwen25)</label>
         <label class="check"><input type="checkbox" class="a-model" value="intent" checked> intent</label>
@@ -208,6 +208,11 @@
     </div>
   </section>
 </main>
+
+<dialog id="guideDlg">
+  <div class="row between"><h3>Guide: try this in order</h3><button id="guideClose">Close</button></div>
+  <div id="guideBody"></div>
+</dialog>
 
 <dialog id="promptDlg">
   <div class="row between"><h3>The prompt the model reads <span class="muted small" id="promptMeta"></span></h3>
