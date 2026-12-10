@@ -24,7 +24,15 @@ os.environ.setdefault("A5_SERVER_SECRET", "e2e-test-secret")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from backend import app as appmod  # noqa: E402
+from backend import chat  # noqa: E402
 from backend.tools import DEFAULT_ORDERS  # noqa: E402
+import re  # noqa: E402
+
+TRIAGE_MSGS = ["Where is my order 4417?", "Has 5120 arrived yet?", "I'd like to return Sapiens from order 3301.",
+               "Please cancel order 4417, I ordered it by mistake.", "Can you send order 4417 to Nairobi instead of Mombasa?",
+               "Third time writing!! Parcel 4417 is lost and NOBODY answers.", "I want my money back for order 6033.",
+               "Where is my order?", "What is your return policy?", "Do you sell gift cards?", "Hi there!",
+               "Thanks, that's all for today."]
 
 T0 = time.monotonic()
 RESULTS = []
@@ -52,6 +60,7 @@ def stream(c, path, h, body):
         for line in r.iter_lines():
             if line.startswith("data: "):
                 ev = json.loads(line[6:])
+                ev["_t"] = time.monotonic()        # arrival time, for the triage wait below
                 evs.append(ev)
                 if ev["type"] in ("specialist", "policy", "tool", "warning", "error", "waiting"):
                     say("  ", {k: v for k, v in ev.items() if k != "messages"})
@@ -110,6 +119,34 @@ with TestClient(appmod.app) as c:
         sp = {e["name"]: e for e in e1 if e["type"] == "specialist"}
         check("specialists ran (both adapters)", sp.get("intent", {}).get("raw") and sp.get("triage", {}).get("raw"),
               {"intent": sp.get("intent", {}).get("label"), "triage": sp.get("triage", {}).get("raw", "")[:120]})
+        # The triage fix (10 Dec): its training prompt, schema in training key order, 320 tokens.
+        tri = sp.get("triage", {})
+        check("triage: five-key card in training order", isinstance(tri.get("json"), dict) and
+              list(tri["json"]) == chat.TRIAGE_KEYS, tri.get("json") or tri.get("raw", "")[:160])
+        check("triage: not cut off", tri.get("finish_reason") == "stop", tri.get("finish_reason"))
+        fed = [e for e in e1 if e["type"] == "stage" and isinstance(tri.get("json"), dict) and
+               str(tri["json"].get("suggested_reply", "@@"))[:40] in json.dumps(e.get("messages"))]
+        check("triage: card never in the model's input", not fed, len(fed))
+        last_tok = max((e["_t"] for e in e1 if e["type"] == "token"), default=None)
+        if last_tok and "_t" in tri:
+            say(f"   TRIAGE WAIT after the answer (T4): {max(0.0, tri['_t'] - last_tok) * 1000:.0f} ms; triage itself {tri.get('ms')} ms")
+
+        # The 12 help desk messages, through the site's own specialists() on the T4
+        oai = chat.client_for(s.handle)
+        cards, cut, invented, ms = 0, 0, 0, []
+        for t in TRIAGE_MSGS:
+            r = chat.specialists(oai, t)[1].result()
+            j = chat._parse_triage(r["raw"], r["finish_reason"])
+            ok = isinstance(j, dict) and list(j) == chat.TRIAGE_KEYS
+            cards += ok; cut += r["finish_reason"] == "length"; ms.append(r["ms"])
+            inv = sorted(set(re.findall(r"\d{3,}", r["raw"])) - set(re.findall(r"\d{3,}", t)))
+            invented += bool(inv)
+            say(f"   {t[:44]:<46} " + (f"{j['emotion']}/{j['urgency']}/{j['next_action']}" if ok else f"NO CARD ({r['finish_reason']})")
+                + (f"  invented {inv}" if inv else ""))
+        say(f"   TRIAGE T4: cards {cards}/12, cut off {cut}, invented numbers {invented}/12, median {sorted(ms)[6]} ms")
+        check("triage on the 12 help desk messages: every card valid, none cut off", cards == 12 and cut == 0,
+              f"{cards}/12, cut {cut}")
+
         check("cached prompt tokens reported", any(m.get("cached_tokens") is not None for m in m1),
               [m.get("cached_tokens") for m in m1])
         hist = d1["new_messages"] if d1 else []
@@ -138,6 +175,7 @@ with TestClient(appmod.app) as c:
                                         "history": [], "db": db, "model": "triage", "temperature": 0})
         a4 = answer(e4)
         say("   triage says:", a4[:300])
+        check("triage only: its card, switched on by its training prompt", a4.lstrip().startswith('{"emotion"'), a4[:80])
         check("adapter reply streamed with metrics", a4 and any(e["type"] == "metrics" and e.get("model") == "triage" for e in e4), a4[:120])
 
         # 5. arena
