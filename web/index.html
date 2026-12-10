@@ -194,7 +194,8 @@
         <li><b>The GPU starts on the first message</b> (not before), in your Modal account: a T4 running vLLM with
           Qwen2.5-1.5B-Instruct and two LoRA adapters loaded next to it.</li>
         <li><b>Two specialists read your message at the same time</b>, in one GPU batch: the <code>intent</code> adapter names
-          what you want, and the <code>triage</code> adapter rates the ticket. Their notes are added to the end of your message.</li>
+          what you want, and the <code>triage</code> adapter rates the ticket. Only the intent label is added to the end of your
+          message; the triage card is shown to you and never given to the model.</li>
         <li><b>The base model answers with tools.</b> If your message names an order, the backend makes the first call
           <code>tool_choice="required"</code> so the model must look it up instead of guessing; after the result it is
           <code>"auto"</code>, so the model can answer. The tools run in the backend, on the orders table from your browser,
@@ -245,11 +246,25 @@
           <dt>In production</dt><dd>Validate every tool argument against what the user actually said and against the data, before running the tool.</dd></dl>
       </div>
       <div class="lim">
-        <h4>The triage adapter invents details <span class="tag seen">seen on this site</span><span class="tag open">shown as it is</span><span class="tag who">adapter</span></h4>
-        <dl><dt>What you may see</dt><dd>The triage adapter's opinion can mention products or prices that are not in the shop (for example a "Samsung Galaxy S24").</dd>
-          <dt>Who got it wrong</dt><dd>The adapter: it was fine-tuned on another company's support tickets and fills in details it learned there.</dd>
-          <dt>What this site does</dt><dd>Its opinion is shown for comparison only and is never given to the model that writes the answer.</dd>
-          <dt>In production</dt><dd>Fine-tune on your own tickets, and keep an adapter's output to the fields you need (for example a rating only).</dd></dl>
+        <h4>The triage adapter was switched off <span class="tag fixed">fixed: 0 → 12 of 12 cards</span><span class="tag seen">measured on a local copy</span><span class="tag who">harness</span></h4>
+        <dl><dt>What you may see</dt><dd>Until 10 Dec the triage step showed prose instead of its rating card, sometimes with an invented policy ("section 3.4… codes must be valid for 14 days").</dd>
+          <dt>Who got it wrong</dt><dd>This site's backend. The adapter's author trained it with one fixed system prompt on every example, so that prompt is its <b>on-switch</b>: without it, 0 of 60 test tickets got the card; with it, 59. The site sent the message alone, with 120 tokens for replies that average about 150 (57 of 60 were cut off).</dd>
+          <dt>What this site does</dt><dd>Sends the adapter's training prompt word for word, a JSON schema with the keys <b>in its training order</b> (vLLM writes keys in the schema's order; reversed, right answers fell from 37 to 24 of 60), and 320 tokens. On 60 test tickets: 60 of 60 cards, none cut off.</dd>
+          <dt>In production</dt><dd>Ship every adapter with its contract (exact prompt, reply length, schema) and a test that fails if the serving code sends anything else.</dd></dl>
+      </div>
+      <div class="lim">
+        <h4>The triage card invents details <span class="tag seen">seen on this site</span><span class="tag open">shown as it is</span><span class="tag who">adapter's training data</span></h4>
+        <dl><dt>What you may see</dt><dd>The card's suggested reply can name an agent or a customer, or mention products that are not in the shop, and its <code>next_action</code> uses the author's labels, often wrongly for a bookshop ("Hi there!" → <code>RESEND_OTP</code>). Measured on the 12 test messages after the fix: every card valid, 8 with an invented number such as a policy code.</dd>
+          <dt>Who got it wrong</dt><dd>The training data: the author's synthetic tickets contain invented names and dates in the answers, so the adapter learned to invent them (28 of 60). A "never invent" sentence in the prompt changed nothing; retraining on cleaned answers took it to 0 of 60.</dd>
+          <dt>What this site does</dt><dd>The card is shown to you as the adapter's opinion and is never given to the model that writes the answer.</dd>
+          <dt>In production</dt><dd>Fine-tune on your own tickets with clean answers, and use only the validated, enumerated fields (emotion, urgency).</dd></dl>
+      </div>
+      <div class="lim">
+        <h4>The intent adapter only knows actions <span class="tag seen">measured: 6 of 12 messages right</span><span class="tag open">kept as a hint</span><span class="tag who">adapter's design</span></h4>
+        <dl><dt>What you may see</dt><dd>"Hi there!" or "What is your return policy?" gets an action label such as <code>cancel_order</code>.</dd>
+          <dt>Who got it wrong</dt><dd>No one, exactly: its author trained it only on 12 <i>action</i> intents and put a separate router in front of it to send it only action requests. This site uses it without that router.</dd>
+          <dt>What this site does</dt><dd>The label is only a hint at the end of your message; which tool runs is decided in code from the order numbers. The author's router was rebuilt and measured: it fixes questions but dropped 3 of the 12 real test requests, so it was not added. A JSON schema of this shop's seven intents made the adapter worse (6 → 4 of 12).</dd>
+          <dt>In production</dt><dd>Train on your own messages, questions and small talk included, and measure on them before deploying.</dd></dl>
       </div>
       <div class="lim">
         <h4>Apologising for an update <span class="tag open">still open</span><span class="tag seen">measured: 10 of 10 runs</span><span class="tag who">model</span></h4>

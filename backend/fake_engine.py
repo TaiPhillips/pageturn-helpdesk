@@ -126,8 +126,12 @@ def _reply_for(body: dict) -> dict:
     user = next((m.get("content") or "" for m in reversed(msgs) if m.get("role") == "user"), "")
     if model == "intent":
         return {"text": "track_order" if re.search(r"order|where|track", user, re.I) else "general_question"}
-    if model == "triage":
-        return {"text": json.dumps({"emotion": "frustrated" if "!" in user else "neutral", "urgency": "medium"})}
+    if model == "triage":   # like the real adapter: its JSON only when its training system prompt switches it on
+        if not any(m.get("role") == "system" and "SupportLM" in (m.get("content") or "") for m in msgs):
+            return {"text": "I understand your concern. According to our policy, we will look into it."}
+        return {"text": json.dumps({"emotion": "Frustrated" if "!" in user else "Neutral", "urgency": "Medium",
+                                    "summary": user[:60], "next_action": "TRACK_ORDER",
+                                    "suggested_reply": "Let me check that for you."})}
     tools, choice = body.get("tools"), body.get("tool_choice", "auto")
     if last.get("role") == "tool":
         r = json.loads(last.get("content") or "{}")

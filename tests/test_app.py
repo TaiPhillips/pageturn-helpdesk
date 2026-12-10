@@ -18,7 +18,7 @@ os.environ.setdefault("A5_SERVER_SECRET", "test-secret")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from backend import fake_engine  # noqa: E402
-from backend.chat import tool_policy, _parse_triage  # noqa: E402
+from backend.chat import tool_policy, _parse_triage, specialists, TRIAGE_SYSTEM, TRIAGE_SCHEMA, TRIAGE_KEYS  # noqa: E402
 from backend.metrics import StreamMeter  # noqa: E402
 from backend.sessions import Registry  # noqa: E402
 from backend.tools import DEFAULT_ORDERS, run_tool  # noqa: E402
@@ -113,6 +113,34 @@ class TestTools(unittest.TestCase):
         self.assertEqual(_parse_triage('x {"a": 1} y', "stop"), {"a": 1})
         self.assertIsNone(_parse_triage('{"a": 1', "length"))
         self.assertIsNone(_parse_triage('{"a": 1}', "length"))
+
+    def test_triage_request_switches_the_adapter_on(self):
+        """The triage adapter's training system prompt, its schema in training key order, and room to finish
+        (local proof: 0/60 -> 59/60 five-key cards; ~/serving-lab/learn HD5 and J1). intent stays message-only."""
+        sent = []
+
+        class Rec:
+            class chat:
+                class completions:
+                    @staticmethod
+                    def create(**kw):
+                        sent.append(kw)
+                        raise RuntimeError("recorded")
+
+        intent, ft = specialists(Rec, "Where is order 4417?")
+        ft.result()
+        tri = next(k for k in sent if k["model"] == "triage")
+        ints = next(k for k in sent if k["model"] == "intent")
+        self.assertEqual(tri["messages"][0], {"role": "system", "content": TRIAGE_SYSTEM})
+        self.assertTrue(TRIAGE_SYSTEM.startswith("You are SupportLM"))
+        self.assertEqual(tri["max_tokens"], 320)
+        schema = tri["response_format"]["json_schema"]["schema"]
+        self.assertIs(schema, TRIAGE_SCHEMA)
+        self.assertEqual(list(schema["properties"]), TRIAGE_KEYS)          # training order: vLLM enforces it
+        self.assertEqual(TRIAGE_KEYS, ["emotion", "urgency", "summary", "next_action", "suggested_reply"])
+        self.assertEqual([m["role"] for m in ints["messages"]], ["user"])
+        self.assertNotIn("response_format", ints)
+        self.assertEqual(intent["finish_reason"], "error")               # a failed specialist never fails the turn
 
     def test_meter(self):
         m = StreamMeter()
@@ -266,6 +294,8 @@ class TestWebApi(unittest.TestCase):
         types = [e["type"] for e in evs]
         self.assertIn("waiting", types)                     # lazy start
         self.assertEqual([e["name"] for e in evs if e["type"] == "specialist"], ["intent", "triage"])
+        tri = next(e for e in evs if e["type"] == "specialist" and e["name"] == "triage")
+        self.assertEqual(list(tri["json"]), TRIAGE_KEYS)                    # switched on: the five-key card
         pol = next(e for e in evs if e["type"] == "policy")
         self.assertEqual(pol["tool_choice"], "required")
         tool = next(e for e in evs if e["type"] == "tool")

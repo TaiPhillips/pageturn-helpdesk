@@ -38,6 +38,27 @@ SYSTEM_PROMPT = (
     "three sentences."
 )
 
+# The triage adapter (Ompatil19/SupportLM_V1.0.2) was trained with THIS system prompt on every example: it is the
+# adapter's on-switch, not an instruction it reads. Without it, the adapter wrote 0 of 60 five-key triage cards; with
+# it, 59 of 60 (local proof, ~/serving-lab/learn: C1 step 5, HD5, J1 step 2). Keep it byte-identical to training.
+TRIAGE_SYSTEM = (
+    "You are SupportLM, a customer support triage assistant.\n\n"
+    "Read the customer's support message and reply with a single JSON object "
+    "and nothing else.\nKeys, in this order:\n"
+    "- emotion\n- urgency\n- summary\n- next_action\n- suggested_reply\n\n"
+    "Never invent specifics that the customer did not provide. If an order number, "
+    "date, amount or address is needed but missing, ask for it in the reply and "
+    "write it as [ORDER_ID], [DATE] or [AMOUNT] rather than guessing.")
+# The schema guarantees the shape and the legal words; it never decides which value is right. vLLM writes the keys in
+# the schema's order, so they MUST stay in training order (reversed: next_action right 37 -> 24 of 60; J1 step 5).
+TRIAGE_KEYS = ["emotion", "urgency", "summary", "next_action", "suggested_reply"]
+TRIAGE_SCHEMA = {"type": "object", "additionalProperties": False, "required": TRIAGE_KEYS, "properties": {
+    "emotion": {"enum": ["Angry", "Frustrated", "Confused", "Anxious", "Neutral", "Polite", "Happy"]},
+    "urgency": {"enum": ["Low", "Medium", "High", "Critical"]},
+    "summary": {"type": "string"}, "next_action": {"type": "string"}, "suggested_reply": {"type": "string"}}}
+# Its training replies are ~150 tokens: at 120, 57 of 60 switched-on replies were cut off (J1 step 4).
+TRIAGE_MAX_TOKENS = 320
+
 MAX_TOOL_ROUNDS = 3
 ANSWER_MAX_TOKENS = 300
 FOLLOW_UP = re.compile(r"\b(again|still|now|it|that|this|status|where|check|update|changed?)\b", re.I)
@@ -81,11 +102,13 @@ def stream_call(oai: OpenAI, emit: Emit, lane: str, **kw) -> tuple[str, list[dic
 
 
 # ---------------------------------------------------------------------------------------------- specialists
-def _specialist(oai: OpenAI, model: str, text: str, max_tokens: int) -> dict:
+def _specialist(oai: OpenAI, model: str, text: str, max_tokens: int, system: str | None = None,
+                schema: dict | None = None) -> dict:
     t = time.perf_counter()
+    msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": text}]
+    kw = {"response_format": {"type": "json_schema", "json_schema": {"name": model, "schema": schema}}} if schema else {}
     try:
-        r = oai.chat.completions.create(model=model, messages=[{"role": "user", "content": text}],
-                                        max_tokens=max_tokens, temperature=0)
+        r = oai.chat.completions.create(model=model, messages=msgs, max_tokens=max_tokens, temperature=0, **kw)
         raw = r.choices[0].message.content or ""
         finish = r.choices[0].finish_reason
         usage = {"prompt": r.usage.prompt_tokens, "completion": r.usage.completion_tokens} if r.usage else {}
@@ -128,8 +151,10 @@ def specialists(oai: OpenAI, text: str):
     """Both adapters start at once (vLLM batches them in one GPU step). Only `intent` is waited for: it is short and
     it feeds the tool policy. `triage` keeps running next to the main answer and is shown when it finishes.
     E2E run 1 (T4): triage invents details (a book, a publisher, an ISBN), so its output is shown to the visitor
-    as the adapter's opinion and never put in the model's input."""
-    ft = _POOL.submit(_specialist, oai, "triage", text, 120)
+    as the adapter's opinion and never put in the model's input.
+    `triage` gets its training system prompt (its on-switch), the schema in training key order, and room to finish.
+    `intent` was trained on the bare message (its card's prompt has no system turn), so it gets the message only."""
+    ft = _POOL.submit(_specialist, oai, "triage", text, TRIAGE_MAX_TOKENS, TRIAGE_SYSTEM, TRIAGE_SCHEMA)
     intent = _specialist(oai, "intent", text, 48)
     intent["label"] = _intent_label(intent["raw"])
     return intent, ft
@@ -272,7 +297,9 @@ def chat_turn(handle, history: list[dict], text: str, db: dict, emit: Emit, mode
         emit({"type": "policy", "tool_choice": choice_label(choice_for(policy)) if policy[0] == "required" else policy[0],
               "reason": policy[1]})
 
-    system = [{"role": "system", "content": SYSTEM_PROMPT}] if use_tools else []
+    # "triage adapter only" gets its training prompt too, so the visitor sees the adapter switched on.
+    system = ([{"role": "system", "content": SYSTEM_PROMPT}] if use_tools else
+              [{"role": "system", "content": TRIAGE_SYSTEM}] if model == "triage" else [])
     retry = None   # a tool the harness rejected for the wrong order: the next round must call it again
     for rnd in range(MAX_TOOL_ROUNDS + 1):
         last_user = {"role": "user", "content": text + notes}
